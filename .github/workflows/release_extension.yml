@@ -47,26 +47,15 @@ jobs:
             }
 
             const tag = `vscode-ruby-lsp-v${version}${process.env.PREVIEW === "true" ? "-preview" : ""}`;
-            let existingRef;
             try {
-              const { data } = await github.rest.git.getRef({ ...context.repo, ref: `tags/${tag}` });
-              existingRef = data;
-            } catch (error) {
-              if (error.status !== 404) throw error;
-            }
-
-            if (existingRef) {
-              let target = existingRef.object;
-              // Annotated tags point to tag objects rather than directly to a commit.
-              while (target.type === "tag") {
-                const { data } = await github.rest.git.getTag({ ...context.repo, tag_sha: target.sha });
-                target = data.object;
-              }
-              if (target.type !== "commit" || target.sha !== context.sha) {
+              const { data: commit } = await github.rest.repos.getCommit({ ...context.repo, ref: `refs/tags/${tag}` });
+              if (commit.sha !== context.sha) {
                 throw new Error(`${tag} does not point to ${context.sha}. Bump the extension version before releasing.`);
               }
               core.info(`Reusing ${tag} at ${context.sha}`);
-            } else {
+            } catch (error) {
+              // Missing refs return 422; createRef still rejects any existing tag.
+              if (![404, 422].includes(error.status)) throw error;
               await github.rest.git.createRef({ ...context.repo, ref: `refs/tags/${tag}`, sha: context.sha });
               core.info(`Created ${tag} at ${context.sha}`);
             }
