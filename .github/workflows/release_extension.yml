@@ -35,7 +35,7 @@ jobs:
           ref: ${{ github.sha }}
           persist-credentials: false
 
-      - name: Create or verify release tag
+      - name: Validate release tag
         id: release_tag
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         with:
@@ -56,8 +56,7 @@ jobs:
             } catch (error) {
               // Missing refs return 422; createRef still rejects any existing tag.
               if (![404, 422].includes(error.status)) throw error;
-              await github.rest.git.createRef({ ...context.repo, ref: `refs/tags/${tag}`, sha: context.sha });
-              core.info(`Created ${tag} at ${context.sha}`);
+              core.setOutput("missing", "true");
             }
 
             core.setOutput("tag", tag);
@@ -103,23 +102,40 @@ jobs:
         working-directory: ./vscode
         run: pnpm install --frozen-lockfile
 
+      - name: Package extension
+        if: ${{ !inputs.preview }}
+        working-directory: ./vscode
+        run: pnpm run package
+
+      - name: Package prerelease extension
+        if: ${{ inputs.preview }}
+        working-directory: ./vscode
+        run: pnpm run package_prerelease
+
+      - name: Create release tag
+        if: ${{ steps.release_tag.outputs.missing == 'true' }}
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          RELEASE_TAG: ${{ steps.release_tag.outputs.tag }}
+        with:
+          script: |
+            const tag = process.env.RELEASE_TAG;
+            await github.rest.git.createRef({ ...context.repo, ref: `refs/tags/${tag}`, sha: context.sha });
+            core.info(`Created ${tag} at ${context.sha}`);
+
       # Stable releases
       - name: Publish extension in the marketplace
         if: ${{ !inputs.preview }}
         working-directory: ./vscode
-        run: |
-          pnpm run package
-          pnpm exec vsce publish --packagePath vscode-ruby-lsp.vsix
+        run: pnpm exec vsce publish --packagePath vscode-ruby-lsp.vsix
         env:
           VSCE_PAT: ${{ secrets.VSCE_PAT }}
 
       # Prereleases
-      - name: Package and publish prerelease extension in the marketplace
+      - name: Publish prerelease extension in the marketplace
         if: ${{ inputs.preview }}
         working-directory: ./vscode
-        run: |
-          pnpm run package_prerelease
-          pnpm exec vsce publish --pre-release --packagePath vscode-ruby-lsp.vsix
+        run: pnpm exec vsce publish --pre-release --packagePath vscode-ruby-lsp.vsix
         env:
           VSCE_PAT: ${{ secrets.VSCE_PAT }}
 
@@ -127,9 +143,7 @@ jobs:
       - name: Publish extension on OpenVSX
         if: ${{ !inputs.preview }}
         working-directory: ./vscode
-        run: |
-          pnpm run package
-          pnpm exec ovsx publish vscode-ruby-lsp.vsix -p ${{ secrets.OPENVSX_TOKEN }}
+        run: pnpm exec ovsx publish vscode-ruby-lsp.vsix -p ${{ secrets.OPENVSX_TOKEN }}
 
   release_github:
     name: Create GitHub release
