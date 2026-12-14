@@ -1,20 +1,77 @@
 name: Release VS Code extension
 
 on:
-  push:
-    tags:
-      - vscode-ruby-lsp-v[0-9]+.[0-9]+.[0-9]+
-      - vscode-ruby-lsp-v[0-9]+.[0-9]+.[0-9]+-preview
+  workflow_dispatch:
+    inputs:
+      preview:
+        description: Publish a preview release
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+  pull-requests: read
+
+concurrency:
+  group: release-vscode-extension
+  cancel-in-progress: false
+
+env:
+  PREVIEW: ${{ inputs.preview }}
 
 jobs:
   release_extension:
-    if: github.repository == 'Shopify/ruby-lsp'
+    if: github.repository == 'Shopify/ruby-lsp' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     environment: release
+    outputs:
+      tag: ${{ steps.release_tag.outputs.tag }}
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         name: Checkout
+        with:
+          # Keep the commit selected when the workflow was started, even while awaiting approval.
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - name: Create or verify release tag
+        id: release_tag
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        with:
+          script: |
+            const fs = require("fs");
+            const { version } = JSON.parse(fs.readFileSync("vscode/package.json", "utf8"));
+            if (typeof version !== "string" || !/^\d+\.\d+\.\d+$/.test(version)) {
+              throw new Error(`Invalid extension version: ${version}`);
+            }
+
+            const tag = `vscode-ruby-lsp-v${version}${process.env.PREVIEW === "true" ? "-preview" : ""}`;
+            let existingRef;
+            try {
+              const { data } = await github.rest.git.getRef({ ...context.repo, ref: `tags/${tag}` });
+              existingRef = data;
+            } catch (error) {
+              if (error.status !== 404) throw error;
+            }
+
+            if (existingRef) {
+              let target = existingRef.object;
+              // Annotated tags point to tag objects rather than directly to a commit.
+              while (target.type === "tag") {
+                const { data } = await github.rest.git.getTag({ ...context.repo, tag_sha: target.sha });
+                target = data.object;
+              }
+              if (target.type !== "commit" || target.sha !== context.sha) {
+                throw new Error(`${tag} does not point to ${context.sha}. Bump the extension version before releasing.`);
+              }
+              core.info(`Reusing ${tag} at ${context.sha}`);
+            } else {
+              await github.rest.git.createRef({ ...context.repo, ref: `refs/tags/${tag}`, sha: context.sha });
+              core.info(`Created ${tag} at ${context.sha}`);
+            }
+
+            core.setOutput("tag", tag);
 
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         name: Set up pnpm
@@ -40,7 +97,7 @@ jobs:
               repo: context.repo.repo,
             });
 
-            const includePrereleases = "${{ github.ref_name }}".endsWith("-preview");
+            const includePrereleases = process.env.PREVIEW === "true";
 
             const changelog = releases
               .filter((release) => release.tag_name.startsWith("vscode-ruby-lsp") && (includePrereleases || !release.prerelease))
@@ -59,7 +116,7 @@ jobs:
 
       # Stable releases
       - name: Publish extension in the marketplace
-        if: ${{ !endsWith(github.ref_name, '-preview') }}
+        if: ${{ !inputs.preview }}
         working-directory: ./vscode
         run: |
           pnpm run package
@@ -69,7 +126,7 @@ jobs:
 
       # Prereleases
       - name: Package and publish prerelease extension in the marketplace
-        if: ${{ endsWith(github.ref_name, '-preview') }}
+        if: ${{ inputs.preview }}
         working-directory: ./vscode
         run: |
           pnpm run package_prerelease
@@ -79,7 +136,7 @@ jobs:
 
       # Stable releases for OpenVSX
       - name: Publish extension on OpenVSX
-        if: ${{ !endsWith(github.ref_name, '-preview') }}
+        if: ${{ !inputs.preview }}
         working-directory: ./vscode
         run: |
           pnpm run package
@@ -87,26 +144,29 @@ jobs:
 
   release_github:
     name: Create GitHub release
-    if: github.repository == 'Shopify/ruby-lsp'
+    if: github.repository == 'Shopify/ruby-lsp' && github.ref == 'refs/heads/main'
     needs: release_extension
     runs-on: ubuntu-latest
     steps:
       - name: Create GitHub release
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          RELEASE_TAG: ${{ needs.release_extension.outputs.tag }}
         with:
           github-token: "${{ secrets.GITHUB_TOKEN }}"
           script: |
+            const tag = process.env.RELEASE_TAG;
             const { data } = await github.rest.repos.listReleases({
               owner: context.repo.owner,
               repo: context.repo.repo,
             });
-            const previousRelease = data.find((release) => release.tag_name.startsWith("vscode-ruby-lsp") && release.tag_name !== "${{ github.ref_name }}");
+            const previousRelease = data.find((release) => release.tag_name.startsWith("vscode-ruby-lsp") && release.tag_name !== tag);
 
             const commitResponse = await github.rest.repos.compareCommits({
               owner: context.repo.owner,
               repo: context.repo.repo,
               base: previousRelease.tag_name,
-              head: "${{ github.ref_name }}"
+              head: context.sha
             });
             console.log(`Found ${commitResponse.data.commits.length} commits`);
 
@@ -139,7 +199,7 @@ jobs:
             const enhancements = relevantPulls.filter((pull) => pull.labels.some((label) => label === "enhancement"));
             const otherChanges = relevantPulls.filter((pull) => !pull.labels.some((label) => ["bugfix", "enhancement", "breaking-change"].includes(label)));
 
-            let content = `# ${{ github.ref_name }}\n`;
+            let content = `# ${tag}\n`;
 
             if (breakingChanges.length > 0) {
               content += `## 🚧 Breaking Changes\n\n${breakingChanges.map((pull) => `- ${pull.title} (${pull.url}) by @${pull.author}`).join("\n")}\n\n`;
@@ -160,8 +220,8 @@ jobs:
             await github.rest.repos.createRelease({
               owner: context.repo.owner,
               repo: context.repo.repo,
-              tag_name: "${{ github.ref }}",
-              name: "${{ github.ref_name }}",
+              tag_name: tag,
+              name: tag,
               body: content,
-              prerelease: "${{ github.ref_name }}".endsWith("-preview")
+              prerelease: process.env.PREVIEW === "true"
             });
