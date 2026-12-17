@@ -1062,16 +1062,19 @@ module RubyIndexer
 
     #: (Prism::CallNode, Symbol) -> void
     def handle_visibility_change(node, visibility)
-      owner  = @owner_stack.last
-      return unless owner
-
-      owner_name = owner.name
       method_names = string_or_symbol_argument_values(node)
 
+      # Push the new scope even when there's no named owner (e.g.: top level or inside `Class.new`), so that it stays
+      # balanced with the pop in `on_call_node_leave` for inline modifiers like `private def foo`
       if method_names.empty?
         @visibility_stack.push(VisibilityScope.new(visibility: visibility))
         return
       end
+
+      owner = @owner_stack.last
+      return unless owner
+
+      owner_name = owner.name
 
       method_names.each do |method_name|
         entries = @index.resolve_method(method_name, owner_name)
