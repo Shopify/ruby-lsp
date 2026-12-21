@@ -99,6 +99,9 @@ module RubyIndexer
         :on_instance_variable_or_write_node_enter,
         :on_instance_variable_target_node_enter,
         :on_call_node_enter,
+        :on_call_or_write_node_enter,
+        :on_call_and_write_node_enter,
+        :on_call_operator_write_node_enter,
       )
     end
 
@@ -282,13 +285,28 @@ module RubyIndexer
 
     #: (Prism::CallNode node) -> void
     def on_call_node_enter(node)
-      if @target.is_a?(MethodTarget) && (name = node.name.to_s) == @target.method_name
-        @references << Reference.new(
-          name,
-          node.message_loc, #: as !nil
-          declaration: false,
-        )
-      end
+      return unless @target.is_a?(MethodTarget) && (name = node.name.to_s) == @target.method_name
+
+      # Calls using the `foo.()` shorthand for `foo.call()` have no message, so we point to the call operator instead
+      location = node.message_loc || node.call_operator_loc
+      return unless location
+
+      @references << Reference.new(name, location, declaration: false)
+    end
+
+    #: (Prism::CallOrWriteNode node) -> void
+    def on_call_or_write_node_enter(node)
+      collect_call_write_references(node)
+    end
+
+    #: (Prism::CallAndWriteNode node) -> void
+    def on_call_and_write_node_enter(node)
+      collect_call_write_references(node)
+    end
+
+    #: (Prism::CallOperatorWriteNode node) -> void
+    def on_call_operator_write_node_enter(node)
+      collect_call_write_references(node)
     end
 
     private
@@ -320,6 +338,21 @@ module RubyIndexer
       end
 
       @references << Reference.new(name, location, declaration: declaration)
+    end
+
+    # Writes like `foo.bar ||= 1`, `foo.bar &&= 1` and `foo.bar += 1` invoke both the reader (`bar`) and the writer
+    # (`bar=`), so they are a reference to either one
+    #: ((Prism::CallOrWriteNode | Prism::CallAndWriteNode | Prism::CallOperatorWriteNode) node) -> void
+    def collect_call_write_references(node)
+      return unless @target.is_a?(MethodTarget)
+
+      method_name = @target.method_name
+      return unless node.read_name.to_s == method_name || node.write_name.to_s == method_name
+
+      location = node.message_loc
+      return unless location
+
+      @references << Reference.new(method_name, location, declaration: false)
     end
 
     #: (String name, Prism::Location location, bool declaration) -> void

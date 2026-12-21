@@ -143,6 +143,67 @@ module RubyIndexer
       assert_equal(9, refs[1].location.start_line)
     end
 
+    def test_finds_method_references_in_call_or_and_operator_writes
+      source = <<~RUBY
+        class Bar
+          attr_accessor :foo
+
+          def baz
+            self.foo ||= 1
+            self.foo &&= 2
+            self.foo += 3
+          end
+        end
+      RUBY
+
+      # These writes call both the reader and the writer, so they count as references to either one
+      ["foo", "foo="].each do |method_name|
+        refs = find_method_references(method_name, source)
+
+        assert_equal(3, refs.size)
+
+        refs.each do |ref|
+          assert_equal(method_name, ref.name)
+          assert_equal("foo", ref.location.slice)
+        end
+
+        assert_equal([5, 6, 7], refs.map { |ref| ref.location.start_line })
+      end
+    end
+
+    def test_does_not_match_unrelated_call_writes
+      refs = find_method_references("foo", <<~RUBY)
+        self.bar ||= 1
+        self.bar &&= 2
+        self.bar += 3
+      RUBY
+
+      assert_empty(refs)
+    end
+
+    def test_finds_call_shorthand_references
+      refs = find_method_references("call", <<~RUBY)
+        class Bar
+          def call
+          end
+        end
+
+        Bar.new.()
+        Bar.new&.()
+      RUBY
+
+      assert_equal(3, refs.size)
+
+      assert_equal(2, refs[0].location.start_line)
+
+      # `foo.()` has no message, so the reference points to the call operator
+      assert_equal(6, refs[1].location.start_line)
+      assert_equal(".", refs[1].location.slice)
+
+      assert_equal(7, refs[2].location.start_line)
+      assert_equal("&.", refs[2].location.slice)
+    end
+
     def test_find_inherited_methods
       refs = find_method_references("foo", <<~RUBY)
         class Bar
