@@ -105,6 +105,31 @@ module RubyIndexer
       assert_entry("baz", Entry::Method, "/fake/path/foo.rb:8-2:8-14", visibility: :protected)
     end
 
+    def test_inline_visibility_modifier_without_owner_does_not_break_attributes
+      index(<<~RUBY)
+        Class.new do
+          private def foo
+          end
+
+          attr_accessor :bar
+        end
+      RUBY
+
+      assert_entry("bar", Entry::Accessor, "/fake/path/foo.rb:4-17:4-20", visibility: :public)
+      assert_entry("bar=", Entry::Accessor, "/fake/path/foo.rb:4-17:4-20", visibility: :public)
+    end
+
+    def test_inline_visibility_modifier_at_top_level_does_not_break_attributes
+      index(<<~RUBY)
+        private def foo
+        end
+
+        attr_reader :bar
+      RUBY
+
+      assert_entry("bar", Entry::Accessor, "/fake/path/foo.rb:3-13:3-16", visibility: :public)
+    end
+
     def test_visibility_tracking_with_nested_class_or_modules
       index(<<~RUBY)
         class Foo
