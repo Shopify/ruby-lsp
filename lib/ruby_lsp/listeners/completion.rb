@@ -129,7 +129,7 @@ module RubyLsp
 
         name = begin
           node.full_name
-        rescue Prism::ConstantPathNode::MissingNodesInConstantPathError
+        rescue RubyIndexer::ERROR_RECOVERY_IN_CONSTANT_PATH_ERROR
           node.slice
         rescue Prism::ConstantPathNode::DynamicPartsInConstantPathError
           nil
@@ -170,7 +170,8 @@ module RubyLsp
           end
         end
 
-        name = node.message
+        # Prism 2 doesn't set an empty message for incomplete calls like `Foo.`, but their name is still empty
+        name = node.message || (node.name.empty? ? "" : nil)
         return unless name
 
         case name
@@ -494,10 +495,9 @@ module RubyLsp
         # when dot is pressed
         method_name = @trigger_character == "." ? nil : name
 
-        range = if method_name
-          range_from_location(
-            node.message_loc, #: as !nil
-          )
+        message_loc = node.message_loc
+        range = if method_name && message_loc
+          range_from_location(message_loc)
         else
           loc = node.call_operator_loc
 

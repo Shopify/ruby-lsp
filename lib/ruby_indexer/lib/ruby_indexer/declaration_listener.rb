@@ -20,7 +20,7 @@ module RubyIndexer
       end #: Hash[Integer, Prism::Comment]
       @inside_def = false #: bool
       @code_units_cache = parse_result
-        .code_units_cache(@index.configuration.encoding) #: (^(Integer arg0) -> Integer | Prism::CodeUnitsCache)
+        .code_units_cache(RubyIndexer.code_units_encoding(@index.configuration.encoding)) #: (^(Integer arg0) -> Integer | Prism::CodeUnitsCache)
 
       @source_lines = parse_result.source.lines #: Array[String]
 
@@ -854,7 +854,7 @@ module RubyIndexer
           end
         end
       rescue Prism::ConstantPathNode::DynamicPartsInConstantPathError,
-             Prism::ConstantPathNode::MissingNodesInConstantPathError
+             RubyIndexer::ERROR_RECOVERY_IN_CONSTANT_PATH_ERROR
         # Do nothing
       end
     end

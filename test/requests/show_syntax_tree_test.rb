@@ -12,7 +12,7 @@ class ShowSyntaxTreeTest < Minitest::Test
         params: { textDocument: { uri: uri } },
       )
 
-      assert_equal(<<~AST, server.pop_response.response[:ast])
+      expected = <<~AST
         @ ProgramNode (location: (1,0)-(1,6))
         ├── flags: ∅
         ├── locals: []
@@ -44,6 +44,15 @@ class ShowSyntaxTreeTest < Minitest::Test
                         ├── opening_loc: (1,4)-(1,6) = "do"
                         └── closing_loc: (1,6)-(1,6) = ""
       AST
+
+      # Prism 2 replaced `MissingNode` with `ErrorRecoveryNode`, which also has an `unexpected` field
+      if defined?(Prism::ErrorRecoveryNode)
+        expected = expected
+          .sub("MissingNode", "ErrorRecoveryNode")
+          .sub("└── flags: newline\n", "├── flags: newline\n#{" " * 16}│           └── unexpected: ∅\n")
+      end
+
+      assert_equal(expected, server.pop_response.response[:ast])
     end
   end
 

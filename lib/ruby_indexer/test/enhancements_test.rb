@@ -41,7 +41,7 @@ module RubyIndexer
               [Entry::Signature.new([Entry::RequiredParameter.new(name: :a)])],
             )
           rescue Prism::ConstantPathNode::DynamicPartsInConstantPathError,
-                 Prism::ConstantPathNode::MissingNodesInConstantPathError
+                 RubyIndexer::ERROR_RECOVERY_IN_CONSTANT_PATH_ERROR
             # Do nothing
           end
         end
