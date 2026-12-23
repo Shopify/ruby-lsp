@@ -43,7 +43,7 @@ module RubyIndexer
           node.full_name
         end
       rescue Prism::ConstantPathNode::DynamicPartsInConstantPathError,
-             Prism::ConstantPathNode::MissingNodesInConstantPathError
+             RubyIndexer::ERROR_RECOVERY_IN_CONSTANT_PATH_ERROR
         nil
       end
     end

@@ -143,7 +143,7 @@ module RubyLsp
           distance <= 0 ? Float::INFINITY : distance
         end #: as !nil
 
-        if closest_node.is_a?(Prism::MissingNode)
+        if closest_node.is_a?(RubyIndexer::ERROR_RECOVERY_NODE)
           raise InvalidTargetRangeError, "Couldn't find an appropriate location to place extracted refactor"
         end
 

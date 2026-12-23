@@ -17,7 +17,7 @@ module RubyLsp
       @host_language_source = "" #: String
       super
       @code_units_cache =
-        @parse_result.code_units_cache(@encoding) #: (^(Integer arg0) -> Integer | Prism::CodeUnitsCache)
+        @parse_result.code_units_cache(RubyIndexer.code_units_encoding(@encoding)) #: (^(Integer arg0) -> Integer | Prism::CodeUnitsCache)
     end
 
     # @override
@@ -32,7 +32,7 @@ module RubyLsp
       # Use partial script to avoid syntax errors in ERB files where keywords may be used without the full context in
       # which they will be evaluated
       @parse_result = Prism.parse_lex(scanner.ruby, partial_script: true)
-      @code_units_cache = @parse_result.code_units_cache(@encoding)
+      @code_units_cache = @parse_result.code_units_cache(RubyIndexer.code_units_encoding(@encoding))
       true
     end
 

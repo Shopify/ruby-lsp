@@ -120,7 +120,7 @@ module RubyLsp
     def initialize(source:, version:, uri:, global_state:)
       super
       @code_units_cache = @parse_result
-        .code_units_cache(@encoding) #: (^(Integer arg0) -> Integer | Prism::CodeUnitsCache)
+        .code_units_cache(RubyIndexer.code_units_encoding(@encoding)) #: (^(Integer arg0) -> Integer | Prism::CodeUnitsCache)
     end
 
     # @override
@@ -130,7 +130,7 @@ module RubyLsp
 
       @needs_parsing = false
       @parse_result = Prism.parse_lex(@source)
-      @code_units_cache = @parse_result.code_units_cache(@encoding)
+      @code_units_cache = @parse_result.code_units_cache(RubyIndexer.code_units_encoding(@encoding))
       true
     end
 
