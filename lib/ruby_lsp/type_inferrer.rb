@@ -81,10 +81,10 @@ module RubyLsp
         receiver_name = RubyIndexer::Index.constant_name(receiver)
         return unless receiver_name
 
-        resolved_receiver = @index.resolve(receiver_name, node_context.nesting)
-        name = resolved_receiver&.first&.name
-        return unless name
+        resolved_receiver = @index.resolve(receiver_name, node_context.nesting)&.first
+        return unless resolved_receiver
 
+        name = follow_constant_alias(resolved_receiver).name
         *parts, last = name.split("::")
         return Type.new("#{last}::<Class:#{last}>") if parts.empty?
 
@@ -110,6 +110,24 @@ module RubyLsp
       else
         guess_type(receiver.slice, node_context.nesting)
       end
+    end
+
+    # Follows constant aliases until reaching the entry they point to. If the alias is circular or its target can't be
+    # resolved, returns the last alias found
+    #: (RubyIndexer::Entry) -> RubyIndexer::Entry
+    def follow_constant_alias(entry)
+      current = entry #: RubyIndexer::Entry
+      seen_names = [] #: Array[String]
+
+      while current.is_a?(RubyIndexer::Entry::ConstantAlias) && !seen_names.include?(current.name)
+        seen_names << current.name
+        target = @index.resolve(current.target, [])&.first
+        break unless target
+
+        current = target
+      end
+
+      current
     end
 
     #: (String raw_receiver, Array[String] nesting) -> GuessedType?
