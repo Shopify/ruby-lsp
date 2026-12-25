@@ -186,6 +186,70 @@ module RubyLsp
       assert_equal("Foo::Bar::<Bar>", @type_inferrer.infer_receiver_type(node_context).name)
     end
 
+    def test_infer_receiver_type_constant_alias
+      node_context = index_and_locate(<<~RUBY, { line: 7, character: 6 })
+        module Foo
+          def self.bar; end
+        end
+
+        class Baz
+          Qux = ::Foo
+
+          Qux.bar
+        end
+      RUBY
+
+      assert_equal("Foo::<Foo>", @type_inferrer.infer_receiver_type(node_context).name)
+    end
+
+    def test_infer_receiver_type_chained_constant_alias
+      node_context = index_and_locate(<<~RUBY, { line: 7, character: 7 })
+        module Foo
+          class Bar; end
+        end
+
+        First = Foo::Bar
+        Second = First
+
+        Second.baz
+      RUBY
+
+      assert_equal("Foo::Bar::<Bar>", @type_inferrer.infer_receiver_type(node_context).name)
+    end
+
+    def test_infer_receiver_type_circular_constant_alias
+      node_context = index_and_locate(<<~RUBY, { line: 3, character: 6 })
+        First = Second
+        Second = First
+
+        First.foo
+      RUBY
+
+      # There's no real type to find here. We only need to make sure that we don't loop forever
+      assert_match(/\A(First|Second)::/, @type_inferrer.infer_receiver_type(node_context).name)
+    end
+
+    def test_infer_receiver_type_unresolved_constant_alias
+      node_context = index_and_locate(<<~RUBY, { line: 2, character: 4 })
+        Foo = DoesNotExist
+
+        Foo.bar
+      RUBY
+
+      assert_equal("Foo::<Foo>", @type_inferrer.infer_receiver_type(node_context).name)
+    end
+
+    def test_infer_object_instantiation_receiver_through_constant_alias
+      node_context = index_and_locate(<<~RUBY, { line: 3, character: 8 })
+        class Foo; end
+        Bar = Foo
+
+        Bar.new.baz
+      RUBY
+
+      assert_equal("Foo", @type_inferrer.infer_receiver_type(node_context).name)
+    end
+
     def test_infer_top_level_receiver
       node_context = index_and_locate(<<~RUBY, { line: 0, character: 0 })
         foo

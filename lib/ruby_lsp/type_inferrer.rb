@@ -138,6 +138,7 @@ module RubyLsp
         resolved_receiver = @graph.resolve_constant(receiver_name, node_context.nesting)
         return unless resolved_receiver
 
+        resolved_receiver = follow_constant_alias(resolved_receiver)
         *parts, last = resolved_receiver.name.split("::")
         return Type.new("#{last}::<#{last}>") if parts.empty?
 
@@ -165,6 +166,24 @@ module RubyLsp
       else
         guess_type(receiver.slice, node_context.nesting)
       end
+    end
+
+    # Follows constant aliases until reaching the declaration they point to. If the alias is circular or its target
+    # can't be resolved, returns the last alias found
+    #: (Rubydex::Declaration) -> Rubydex::Declaration
+    def follow_constant_alias(declaration)
+      current = declaration #: Rubydex::Declaration
+      seen_names = [] #: Array[String]
+
+      while current.is_a?(Rubydex::ConstantAlias) && !seen_names.include?(current.name)
+        seen_names << current.name
+        target = current.target
+        break unless target
+
+        current = target
+      end
+
+      current
     end
 
     #: (String raw_receiver, Array[String] nesting) -> GuessedType?

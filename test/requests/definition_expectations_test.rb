@@ -1313,6 +1313,36 @@ class DefinitionExpectationsTest < ExpectationsTestRunner
     end
   end
 
+  def test_definition_for_singleton_methods_through_constant_alias
+    source = <<~RUBY
+      module Foo
+        module_function
+
+        def bar; end
+      end
+
+      class Baz
+        Qux = ::Foo
+
+        def do_something
+          Qux.bar
+        end
+      end
+    RUBY
+
+    with_server(source) do |server, uri|
+      server.process_message(
+        id: 1,
+        method: "textDocument/definition",
+        params: { textDocument: { uri: uri }, position: { character: 8, line: 10 } },
+      )
+      response = server.pop_response.response
+
+      assert_equal(1, response.length)
+      assert_equal(3, response[0].target_range.start.line)
+    end
+  end
+
   def test_definition_for_aliased_methods
     source = <<~RUBY
       class Parent
