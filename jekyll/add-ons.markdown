@@ -245,6 +245,78 @@ module RubyLsp
 end
 ```
 
+#### Enhanceable features and their listener factories
+
+Each enhanceable feature has a factory method on `Addon` that the Ruby LSP invokes on every request for that
+feature. Override the factory for each feature you want to enhance and instantiate your listener there, passing it
+the arguments the factory receives. The factories currently available are:
+
+| Feature | Factory method | Response builder |
+| --- | --- | --- |
+| Code lens | `create_code_lens_listener(response_builder, uri, dispatcher)` | `ResponseBuilders::CollectionResponseBuilder` of `Interface::CodeLens` |
+| Hover | `create_hover_listener(response_builder, node_context, dispatcher)` | `ResponseBuilders::Hover` |
+| Document symbol | `create_document_symbol_listener(response_builder, dispatcher)` | `ResponseBuilders::DocumentSymbol` |
+| Semantic highlighting | `create_semantic_highlighting_listener(response_builder, dispatcher)` | `ResponseBuilders::SemanticHighlighting` |
+| Definition | `create_definition_listener(response_builder, uri, node_context, dispatcher)` | `ResponseBuilders::CollectionResponseBuilder` of locations / location links |
+| Completion | `create_completion_listener(response_builder, node_context, dispatcher, uri)` | `ResponseBuilders::CollectionResponseBuilder` of `Interface::CompletionItem` |
+| Discover tests | `create_discover_tests_listener(response_builder, dispatcher, uri)` | `ResponseBuilders::TestCollection` |
+
+In each case `dispatcher` is the `Prism::Dispatcher` the listener registers itself with, `node_context` describes
+the node the request was made on, and `uri` is the URI of the document the request was made for. Push results to
+the `response_builder` from your listener's event handlers, as in the hover example above; the results are
+appended to the base Ruby LSP response for that feature.
+
+#### Instantiating multiple listeners
+
+An add-on is not limited to a single feature or a single listener. Implement as many of the factory methods above
+as you need in the same add-on, and instantiate a listener in each one. Because the factories are invoked on
+every request, keep any state that should be shared between listeners (configuration, the message queue, an index
+of your own) on the add-on itself during `activate`, and pass it to each listener as you instantiate it:
+
+```ruby
+# frozen_string_literal: true
+
+module RubyLsp
+  module MyGem
+    class Addon < ::RubyLsp::Addon
+      def activate(global_state, message_queue)
+        @message_queue = message_queue
+        @config = SomeConfiguration.new
+      end
+
+      def deactivate
+      end
+
+      def name
+        "Ruby LSP My Gem"
+      end
+
+      def version
+        "0.1.0"
+      end
+
+      # Each factory is invoked on every request for its feature, so
+      # instantiate a fresh listener here rather than reusing one.
+      def create_hover_listener(response_builder, node_context, dispatcher)
+        Hover.new(response_builder, @config, dispatcher)
+      end
+
+      def create_definition_listener(response_builder, uri, node_context, dispatcher)
+        Definition.new(response_builder, uri, node_context, @config, dispatcher)
+      end
+
+      def create_completion_listener(response_builder, node_context, dispatcher, uri)
+        Completion.new(response_builder, node_context, uri, @config, dispatcher)
+      end
+    end
+  end
+end
+```
+
+Each listener registers for the node events it cares about with the `dispatcher` it receives, exactly as in the
+single-listener examples above. Listeners for different features never share a dispatcher or a response builder:
+each request gets its own, so a listener should only push results for the feature it was created for.
+
 #### Dealing with declaration DSLs
 
 Add-ons can inform the Ruby LSP about declarations that are made via meta-programming. By ensuring that the index is
