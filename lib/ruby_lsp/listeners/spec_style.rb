@@ -22,10 +22,12 @@ module RubyLsp
         super(response_builder, global_state, uri)
 
         @spec_group_id_stack = [] #: Array[Group?]
+        @describe_visibility_stack = [] #: Array[Symbol]
 
         register_events(
           dispatcher,
           :on_class_node_enter,
+          :on_def_node_enter,
           :on_call_node_enter,
           :on_call_node_leave,
         )
@@ -56,6 +58,37 @@ module RubyLsp
         super
       end
 
+      #: (Prism::DefNode) -> void
+      def on_def_node_enter(node) # rubocop:disable RubyLsp/UseRegisterWithHandlerMethod
+        return if node.receiver
+        return if @describe_visibility_stack.last != :public
+
+        name = node.name.to_s
+        return unless name.start_with?("test_")
+        return unless @spec_group_id_stack.last.is_a?(DescribeGroup)
+
+        # TestStyle already discovers test_ methods inside a test class, including
+        # describes nested in one, so adding them here as well would duplicate them
+        return if @spec_group_id_stack.any? { |group| group.is_a?(ClassGroup) }
+
+        parent = latest_group
+        return unless parent.is_a?(Requests::Support::TestItem)
+
+        id = "#{parent.id}##{name}"
+        return if parent[id]
+
+        test_item = Requests::Support::TestItem.new(
+          id,
+          name,
+          @uri,
+          range_from_node(node),
+          framework: :minitest,
+        )
+
+        parent.add(test_item)
+        @response_builder.add_code_lens(test_item)
+      end
+
       #: (Prism::CallNode) -> void
       def on_call_node_enter(node) # rubocop:disable RubyLsp/UseRegisterWithHandlerMethod
         case node.name
@@ -63,6 +96,8 @@ module RubyLsp
           handle_describe(node)
         when :it, :specify
           handle_example(node) if in_spec_context?
+        when :public, :private, :protected
+          @describe_visibility_stack[-1] = node.name if @spec_group_id_stack.last.is_a?(DescribeGroup) && !node.arguments&.arguments
         end
       end
 
@@ -77,6 +112,7 @@ module RubyLsp
         return unless description && current_group.id.end_with?(description)
 
         @spec_group_id_stack.pop
+        @describe_visibility_stack.pop
       end
 
       private
@@ -111,6 +147,8 @@ module RubyLsp
         parent.add(test_item)
         @response_builder.add_code_lens(test_item)
         @spec_group_id_stack << DescribeGroup.new(id)
+        # A describe block is a new class scope, so visibility starts public again
+        @describe_visibility_stack << :public
       end
 
       #: (Prism::CallNode) -> void

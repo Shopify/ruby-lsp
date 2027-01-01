@@ -769,6 +769,51 @@ module RubyLsp
       end
     end
 
+    def test_discovers_test_methods_in_describe_blocks
+      source = <<~RUBY
+        describe "MySpec" do
+          def test_foo; end
+          def helper_method; end
+
+          describe "nested" do
+            def test_nested; end
+
+            private
+
+            def test_private; end
+          end
+        end
+
+        class NotASpec
+          def test_ignored; end
+        end
+
+        class ClassSpec < Minitest::Spec
+          def test_not_duplicate; end
+
+          describe "inner" do
+            def test_inner_not_duplicate; end
+          end
+        end
+      RUBY
+
+      with_minitest_spec_configured(source) do |items|
+        assert_equal(["MySpec", "ClassSpec"], items.map { |i| i[:id] })
+        assert_equal(
+          ["MySpec#test_foo", "MySpec::nested"],
+          items.dig(0, :children).map { |i| i[:id] },
+        )
+        assert_equal(
+          ["MySpec::nested#test_nested"],
+          items.dig(0, :children, 1, :children).map { |i| i[:id] },
+        )
+        class_spec_children = items.dig(1, :children).map { |i| i[:id] }
+        assert_equal(1, class_spec_children.count { |id| id.end_with?("#test_not_duplicate") })
+        assert_equal(1, class_spec_children.count { |id| id.end_with?("#test_inner_not_duplicate") })
+        assert_all_items_tagged_with(items, :minitest)
+      end
+    end
+
     def test_can_discover_tests_even_if_parent_class_was_not_indexed
       source = <<~RUBY
         class MyTest < Minitest::Test
